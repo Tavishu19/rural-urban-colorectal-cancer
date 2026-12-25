@@ -25,6 +25,6 @@ State Cancer Profiles, CDC PLACES, and County Health Rankings.
 ## Reproduce the analysis
 
 Download the repository and keep the three project files in the same folder.
-Open `Tavish_H3.Rmd` in RStudio and click **Knit** to regenerate the PDF.
+Open `code.Rmd` in RStudio and click **Knit** to regenerate the PDF.
 This requires the R packages `rmarkdown`, `knitr`, and `sandwich`, plus a
 LaTeX installation.
