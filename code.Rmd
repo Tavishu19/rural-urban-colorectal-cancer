@@ -1,0 +1,123 @@
+---
+title: "H3. Rural and urban differences in early-onset colorectal cancer"
+author: "Tavish Gera"
+output: pdf_document
+---
+
+```{r h3-model, include=FALSE}
+file <- "crc_county_clean.csv"
+if (!file.exists(file)) file <- file.path("data", file)
+counties <- read.csv(file)
+# Keep the full file for the reporting table and complete cases for the model.
+vars <- c("rate_under50", "urban", "obesity", "smoking", "income", "state", "pop_under50")
+d <- counties[complete.cases(counties[vars]), ]
+
+h3 <- lm(log(rate_under50) ~ urban + obesity + smoking + income + factor(state),
+         data = d, weights = pop_under50)
+b <- coef(h3)[["urban"]]
+se <- sqrt(sandwich::vcovHC(h3, type = "HC1")["urban", "urban"])
+df <- df.residual(h3)
+# A negative urban coefficient supports H3, so use the lower tail.
+p <- pt(b / se, df)
+# Reverse the comparison to rural versus urban, then convert to percent.
+excess <- 100 * (exp(-b) - 1)
+ci <- 100 * (exp(-b + qt(c(.025, .975), df) * se) - 1)
+```
+
+## Methods
+
+We tested whether rural counties had higher colorectal cancer rates before age 50.
+We regressed the log age-adjusted rate on urban status, obesity, smoking and
+median household income, with state fixed effects and estimated under-50
+population weights. Each state has its own baseline rate, and larger counties
+receive more weight. With urban coded 1 and rural 0, we tested
+$H_0: \beta_{\rm urban}=0$ against $H_A: \beta_{\rm urban}<0$ using an HC1 robust standard error.
+
+The fitted rural-to-urban rate ratio is $\exp(-\hat\beta_{\rm urban})$, holding
+state and the other predictors fixed.
+
+## Results
+
+Among `r nrow(d)` counties, the adjusted rate was **`r round(excess, 1)`% higher
+in rural counties** (95% CI `r round(ci[1], 1)`% to `r round(ci[2], 1)`%,
+one-sided $p = `r sprintf("%.8f", p)`$).
+
+```{r h3-figure, echo=FALSE, fig.width=6, fig.height=1.45}
+par(mar = c(3.5, 1, 0.5, 1), mgp = c(2, 0.6, 0))
+plot(excess, 1, xlim = range(0, ci), ylim = c(0, 2), pch = 19,
+     yaxt = "n", ylab = "", bty = "n", xlab = "Rural rate relative to urban (% difference)")
+abline(v = 0, lty = 2)
+arrows(ci[1], 1, ci[2], 1, angle = 90, code = 3, length = 0.06)
+```
+
+The dot shows the adjusted difference and the bar shows its 95% confidence interval.
+
+## Suppressed counties
+
+```{r h3-table, echo=FALSE}
+# Use all counties and omit missing values separately for each mean.
+groups <- split(counties, counties$under50_reported)
+summaries <- sapply(groups, function(g) {
+  c("Counties" = nrow(g),
+    "Obesity (%)" = mean(g$obesity, na.rm = TRUE),
+    "Smoking (%)" = mean(g$smoking, na.rm = TRUE),
+    "Median household income (USD)" = round(1000 * mean(g$income, na.rm = TRUE)))
+})
+knitr::kable(summaries, digits = 1, caption = "Unweighted county means by rate availability.")
+reported <- counties$under50_reported == "Reported"
+coverage <- tapply(100 * reported, counties$urban, mean)
+```
+
+Only `r round(coverage[1], 1)`% of rural counties had a published rate, compared
+with `r round(coverage[2], 1)`% of urban counties. The results mainly reflect
+larger, more urban counties. Counties with suppressed rates had higher average
+obesity and smoking prevalence and lower household incomes. Health estimates from around 2022–2023 may poorly
+represent exposures before cancer diagnoses in 2019–2023. County-level
+associations cannot establish individual risk or causation.
+
+\newpage
+
+## Appendix. Model checks
+
+```{r h3-checks, include=FALSE}
+# Refit without Union County, Florida, which had an unusually high cancer rate.
+omit_union <- update(h3, subset = fips != 12125)
+without_union <- 100 * (exp(-coef(omit_union)[["urban"]]) - 1)
+
+# A state with one county fits it exactly. Its standardized residual is undefined.
+# Omit those counties only from the residual diagnostics.
+keep <- hatvalues(h3) < 1 - 1e-8
+fitted_log <- fitted(h3)[keep]
+res <- rstandard(h3)[keep]  # Accounts for the regression weights and leverage.
+low <- fitted_log <= quantile(fitted_log, .25)
+```
+
+```{r h3-residuals, echo=FALSE, fig.width=6.5, fig.height=3.3}
+par(mfrow = c(1, 2), mar = c(4, 4, 2, 0.7), mgp = c(2.4, 0.7, 0))
+plot(fitted_log, res, pch = 16, cex = 0.45, col = "#347483",
+     main = "Residuals vs. fitted", xlab = "Fitted log rate",
+     ylab = "Standardized residual", bty = "l")
+abline(h = 0, lty = 2)
+
+# Compare ordered residuals with the quantiles of a normal distribution.
+qqnorm(res, pch = 16, cex = 0.45, col = "#347483", bty = "l",
+       main = "Normal Q-Q plot", xlab = "Normal quantile",
+       ylab = "Standardized residual")
+qqline(res, lty = 2)
+```
+
+**Linearity and variance.** The left plot shows no clear curve around zero,
+which is consistent with a linear model for the log rate. The residuals spread
+out more in the lowest quarter of fitted rates (SD `r round(sd(res[low]), 2)`)
+than in the rest (SD `r round(sd(res[!low]), 2)`). This suggests unequal
+variance even after weighting, which is why we used a robust standard error.
+
+**Normality and independence.** In the Q-Q plot, the middle points follow
+the line fairly closely, but the most negative residuals fall below it.
+The lower tail is heavier than expected under normality. The large-sample
+HC1 test does not require normal errors, but it assumes independent county
+errors. Neither plot checks that assumption.
+
+**Influence.** Excluding Union County, Florida, changed the estimated rural
+excess from `r round(excess, 1)`% to `r round(without_union, 1)`%, so this
+county had little influence on the result.
