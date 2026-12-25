@@ -1,7 +1,5 @@
 # Rural–Urban Differences in Early-Onset Colorectal Cancer
 
-[Read the report (PDF)](Tavish_H3.pdf) · [View the R analysis](Tavish_H3.Rmd)
-
 Do rural counties have higher colorectal cancer incidence before age 50 than
 urban counties in the same state? This was my research question for a group
 project in Harvard’s STAT 139 course.
